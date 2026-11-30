@@ -198,7 +198,7 @@ const PRE = ["{a} recebe e parte pra cima da zaga...", "Bola rolando no ataque d
 /* ===== 9. COLETIVA DE IMPRENSA, 10. COPA DO MUNDO ============================ */
 // ============ COLETIVA DE IMPRENSA ============
 // Repórteres que aparecem na sala de imprensa (um é sorteado a cada coletiva).
-const REP = ["Taylor A mais mais, do Jornal Esporte Carioca", "Dona Cida, da Rádio GS Bebel", "Seu Hélio, do Diário da Bola", "Marquinhos, da TV Pioneira", "Dr. Osvaldo, do Jornal da Arquibancada"];
+const REP = ["Taylor A mais mais, do Jornal Esporte Carioca", "Dona Nice, da Rádio GS Bebel", "Seu Hélio, do Diário da Bola", "Tino, da TV Pioneira", "Alex, do Jornal Que Alex?"];
 // RESPOSTAS: id -> [texto do botão, [efeito na torcida, diretoria, vestiário], manchete].
 // Nos textos: {o} = adversário | {t} = seu clube | {p} = jogador citado. Cada pergunta (PQ) escolhe as respostas que combinam com ela.
 const RP = {
