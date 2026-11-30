@@ -271,18 +271,6 @@ tr.q td:first-child {
     border-color: var(--gold)
 }
 
-#ball {
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: #fff;
-    border: 2px solid #2B2118;
-    transform: translate(-50%, -50%);
-    transition: left .9s, top .9s;
-    z-index: 4
-}
-
 .radio {
     background: #2B2118;
     color: #E8DCC0;
@@ -324,26 +312,6 @@ tr.q td:first-child {
 .tg button.on {
     background: var(--purp);
     color: #F3EAD2
-}
-
-.gl {
-    position: absolute;
-    left: 38%;
-    width: 24%;
-    height: 10px;
-    border: 3px solid #fff;
-    background: repeating-linear-gradient(90deg, #ffffff66 0 2px, transparent 2px 6px);
-    z-index: 1
-}
-
-.gl.t {
-    top: 0;
-    border-top: 0
-}
-
-.gl.b {
-    bottom: 0;
-    border-bottom: 0
 }
 
 .pr {
@@ -483,3 +451,92 @@ tr.q td:first-child {
         animation: none !important
     }
 }
+
+/* =====================================================================
+   ADICIONADO: estilos que antes ficavam dentro do JavaScript
+   ===================================================================== */
+
+/* utilitários (substituem os style="..." do JS; ficam no fim para vencerem as regras acima) */
+.w { width: 100% }
+.mt6 { margin-top: 6px }
+.mt8 { margin-top: 8px }
+.mt10 { margin-top: 10px }
+.mb6 { margin-bottom: 6px }
+.mb8 { margin-bottom: 8px }
+.m0 { margin: 0 }
+.my4 { margin: 4px 0 }
+.my6 { margin: 6px 0 }
+.my8 { margin: 8px 0 }
+.lb { margin: 8px 0 4px }      /* texto acima de botões ("Tática:", "Competição:") */
+.lb6 { margin: 6px 0 4px }
+.sec { margin: 10px 0 6px }    /* título de seção dentro do mercado */
+.fs12 { font-size: 12px }
+.fs13 { font-size: 13px }
+.db { display: block }
+.tc { text-align: center }
+.tr { text-align: right }
+.f1 { flex: 1 }
+.fw { flex-wrap: wrap }
+.ais { align-items: flex-start }
+.cp { color: var(--purp) }
+.cb { color: var(--bad) }
+/* linha de texto da barra de pressão: precisa de ".bar" na frente para vencer a regra ".bar div" (que fixa height:12px) */
+.bar .bare { border: 0; height: auto; background: none; overflow: visible; border-radius: 0 }
+
+/* caixas de backup do save */
+.ta { width: 100%; background: var(--card); color: var(--ink); border: 2px solid var(--ink); border-radius: 6px; resize: vertical }
+
+/* linha "tr.z": zona de rebaixamento do Brasileirão */
+tr.z td { color: var(--bad) }
+
+/* campo da PARTIDA (desenhado no canvas): proporção fixa e tamanho que se adapta à tela */
+.pitch.live { width: min(100%, 52vh); aspect-ratio: 7/10; height: auto; margin: 0 auto }
+.pitch.live:before, .pitch.live:after { display: none }   /* o canvas já desenha as linhas */
+.pitch canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit }
+
+/* campo da PRANCHETA (escalação) */
+.pitch.fm { aspect-ratio: 5/4; margin: 8px 0 }
+
+/* ===== RESPONSIVIDADE ===== */
+/* tablet e computador: coluna mais larga, mais clubes por linha, rádio maior */
+@media (min-width: 720px) {
+    #app { max-width: 720px }
+    .grid { grid-template-columns: repeat(3, 1fr) }
+    .radio { height: 200px }
+    h1 { font-size: 36px }
+}
+@media (min-width: 1100px) {
+    #app { max-width: 860px }
+    .grid { grid-template-columns: repeat(4, 1fr) }
+}
+/* celulares pequenos */
+@media (max-width: 380px) {
+    #app { padding: 10px }
+    h1 { font-size: 24px }
+    .score { font-size: 21px }
+    table { font-size: 12px }
+    td, th { padding: 4px 2px }
+    .pr { font-size: 12px; gap: 4px }
+    .tg button { font-size: 12px; padding: 8px 2px }
+    .tm { padding: 6px }
+    .gool b { font-size: 32px }
+    .radio { height: 130px }
+}
+/* celular deitado: o campo usa mais a altura da tela */
+@media (max-height: 560px) and (orientation: landscape) {
+    .pitch.live { width: min(100%, 70vh) }
+}
+
+/* ===== Sala de troféus ===== */
+.tgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px }
+.tro { background: var(--gold); color: #2B2118; border: 2px solid var(--ink); border-radius: 6px; padding: 8px; text-align: center; line-height: 1.25; font-size: 13px }
+.tro b { display: block; font-size: 28px }
+@media (min-width: 720px) { .tgrid { grid-template-columns: repeat(3, 1fr) } }
+
+/* ===== jornal em pixel art (escândalos) ===== */
+.px { display: block; width: 100%; image-rendering: pixelated; border: 2px solid var(--ink); background: #E8DCC0 }
+
+/* ===== repercussão no jornal e seções recolhíveis da tela inicial ===== */
+.rx { border-left: 3px solid var(--gold); padding-left: 8px }
+details.card > summary { cursor: pointer }
+details.card[open] > summary { margin-bottom: 6px }
