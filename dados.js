@@ -20,10 +20,10 @@
 
 /* ===== 1. NOMES, TEXTOS E CENÁRIO ============================================ */
 // Nomes e apelidos usados para gerar jogadores fictícios. Basta acrescentar novos itens nas listas.
-const FN = ["Silvo", "Osmar", "Nilton", "Zeca", "Dino", "Mauro", "Waldir", "Jair", "Alcides", "Nelson", "Orlando", "Amaro", "Dedé", "Ivo", "Heleno", "Odair", "Tião", "Zito", "Beto", "Lauro", "Ary", "Cido", "Bento", "Nair", "Binho", "Gessica", "Pamella", "Marques", "Pericles", "Jessica", "Luis", "Lewis", "Jake Harenrral", "Tico", "João", "Jorge", "Cintia", "Tiquinho", "Gabi sem gol", "Liana", "Cabeludo", "Cailla", "Jhonny", "Ryan", "Leozinho", "FILIPE", "Vinicinho", "Zé Lucas"];
+const FN = ["Silvo", "Osmar", "Nilton", "Zeca", "Dino", "Mauro", "Waldir", "Jair", "Alcides", "Nelson", "Orlando", "Amaro", "Dedé", "Ivo", "Heleno", "Odair", "Tião", "Zito", "Beto", "Lauro", "Ary", "Cido", "Bento", "Nair", "Binho", "Gessica", "Pamella", "Marques", "Pericles", "Jessica", "Luis", "Lewis", "Jake Harenrral", "Tico", "João", "Jorge", "Cintia", "Tiquinho", "Gabi sem gol", "Liana", "Cabeludo", "Cailla", "Jhonny", "Ryan", "Leozinho", "FILIPE", "Vinicinho", "Zé Lucas", "David", "Maykon"];
 const NK = ["Bigode", "Cabeção", "Pavão", "Gato", "Mineiro", "Baiano", "Careca", "Tatu", "Russo", "Sapo", "Neném", "Pardal", "Touro", "Fumaça", "Canhoto", "Mosca", "Tigre", "Peixe", "Pelado", "Gaúcho", "Carioca", "Sargento", "Doutor", "Cabecinha", "Amilton", "Hamilton", "Bebel", "Urso", "Junior", "Paulista", "Estrela", "Dorme sujo", "Vendedor", "Soares", "Shampoo", "Mago", "Gol", "Style"];
 // Árbitros sorteados para a narração
-const RF = ["Aníbal Sampaio", "Gilberto Apito", "Ernesto Carvalho", "Jaime Cartão", "Olavo Silvestre", "Daronco", "Gerente Wallison", "Caio SRN", "Sr. Furingo", "Alexandre de."];
+const RF = ["Aníbal Sampaio", "Gilberto Apito", "Ernesto Carvalho", "Jaime Cartão", "Olavo Silvestre", "Daronco", "Gerente Wallison", "Caio SRN", "Sr. Furingo", "Alexandre de.", "Georg", "Selcirep"];
 const WX = ["sol forte", "garoa fina", "céu nublado", "chuva forte e gramado pesado", "calor de rachar"];
 // Clima possível nas partidas (o índice 3 = chuva forte, 4 = calor; têm efeitos no jogo)
 const RN = [0, 1, 0, 2, 0];                                                 // chuva de cada clima: garoa fina = 1, chuva forte = 2 (usado no som e na animação)
