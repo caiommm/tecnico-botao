@@ -185,7 +185,7 @@ function mk(list = LG()) {
             let k, f; do { f = pk(FN); k = pk(NK) } while (u.has(k)); u.add(k);   // jogador comum
             p.push(np(f + " " + k, k, PS[i], b + R(13) - 6 - (i > 10 ? 5 : 0)));  // reservas são mais fracos
         }
-        return { n, c, g, s, p, nat, str: p.slice(0, 11).reduce((a, x) => a + x.r, 0) / 11 }
+        const tm = { n, c, g, s, p, nat, str: p.slice(0, 11).reduce((a, x) => a + x.r, 0) / 11 }; tm.co = mkCoach(); tm.ti = aiTi(tm); return tm
     })
 }
 // Gera as rodadas de pontos corridos (ida e volta). Número ímpar de times ganha uma "folga" (-1).
@@ -233,7 +233,40 @@ const janela = () => G.st == "liga" && jw(G.r);
 const nextWin = () => { for (let x = G.r + 1; x < G.F.length; x++) if (jw(x)) return x + 1; return 0 }; // rodada em que a próxima janela abre
 
 /* ===== 4. SAVE / LOAD / BACKUP ============================================ */
-function save() { try { localStorage.setItem("tb2", JSON.stringify(G)); SV = 1 } catch (e) { SV = 0 } } // grava no navegador
+// ===== SEGURANÇA: versão do save, backups automáticos, restauração e tela de erro =====
+const SAVE_V = 3;                                                               // versão do formato do save (aumente ao mudar a estrutura; o san() atualiza saves antigos)
+const rawSave = k => { try { return localStorage.getItem(k) } catch (e) { return null } };
+// Grava no navegador. Antes de gravar, guarda a cópia anterior em "tb2b" (backup de um passo atrás). "tb2s" é o início da temporada (veja newSeason).
+function save() {
+    try { const prev = localStorage.getItem("tb2"); if (prev) localStorage.setItem("tb2b", prev) } catch (e) { }
+    try { G.v = SAVE_V; localStorage.setItem("tb2", JSON.stringify(G)); SV = 1 } catch (e) { SV = 0 }
+}
+// Baixa um texto como arquivo (usado nos backups)
+function baixar(txt, nome) { try { const b = new Blob([txt], { type: "application/json" }), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = nome; document.body.appendChild(a); a.click(); a.remove() } catch (e) { } }
+// Tela de restauração: cópias automáticas do save
+function recover() {
+    const lst = [["tb2b", "Estado anterior (um passo atrás)"], ["tb2s", "Início da temporada atual"]].map(([k, n]) => { let z = null; try { z = san(JSON.parse(rawSave(k))) } catch (e) { } return { k, n, z } });
+    $("#app").innerHTML = `<h2>Restaurar save</h2><div class="card"><p>O jogo guarda cópias automáticas do seu save. Escolha uma para restaurar:</p>${lst.map((x, i) => `<button class="w my4" data-r="${i}"${x.z ? "" : " disabled"}>${x.n}${x.z ? " · " + x.z.T[x.z.me].n + ", " + x.z.yr + ", rodada " + x.z.r : " · indisponível"}</button>`).join("")}<button class="w my4" id="rd1">Baixar o save atual (mesmo com problema)</button></div><button class="w" id="rb">Voltar</button>`;
+    document.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const x = lst[+b.dataset.r]; if (!x || !x.z) return; G = x.z; hub() });
+    $("#rd1").onclick = () => baixar(rawSave("tb2") || JSON.stringify(G || {}), "tecnico-de-botao-save-atual.json");
+    $("#rb").onclick = () => G ? hub() : start()
+}
+// Tela de erro amigável: aparece por cima do jogo se algo quebrar, com backup, relatório e opção de continuar
+function crash(msg, stack) {
+    if (document.getElementById("crash")) return;
+    const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;"), rep = "Técnico de Botão · erro: " + msg + "\n" + stack + "\nano " + (G && G.yr) + " rodada " + (G && G.r) + " estado " + (G && G.st);
+    const d = document.createElement("div"); d.id = "crash"; d.className = "crash";
+    d.innerHTML = `<div class="card"><h2>Ops! Algo deu errado</h2><p>O jogo encontrou um erro inesperado. O último save automático (feito a cada volta ao menu principal) está guardado. Baixe um backup por segurança e tente continuar ou recarregar.</p><button class="g w" id="cr1">Baixar backup do save</button><button class="w mt8" id="cr2">Copiar relatório do erro</button><button class="w mt8" id="cr3">Tentar continuar</button><button class="w mt8" id="cr4">Recarregar o jogo</button><details class="mt8"><summary>Detalhes técnicos</summary><pre>${esc(rep)}</pre></details></div>`;
+    document.body.appendChild(d);
+    d.querySelector("#cr1").onclick = () => baixar(rawSave("tb2") || JSON.stringify(G || {}), "tecnico-de-botao-backup.json");
+    d.querySelector("#cr2").onclick = () => { try { navigator.clipboard.writeText(rep) } catch (e) { prompt("Copie o relatório:", rep) } };
+    d.querySelector("#cr3").onclick = () => d.remove();
+    d.querySelector("#cr4").onclick = () => location.reload()
+}
+if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("error", e => { if (e.filename && !/(app|dados)\.js/.test(e.filename)) return; crash(e.message, (e.error && e.error.stack) || (e.filename + ":" + e.lineno)) });   // ignora erros de extensões do navegador
+    window.addEventListener("unhandledrejection", e => crash(String(e.reason), ""))
+} // grava no navegador
 function load() { try { return san(JSON.parse(localStorage.getItem("tb2"))) } catch (e) { return null } } // lê do navegador
 // Valida e limpa um save (também serve para backups colados). Saves antigos são atualizados aqui.
 function san(o) {
@@ -245,7 +278,9 @@ function san(o) {
     if (o.fm && !FM[o.fm]) o.fm = "4-3-3";
     const a = {}; Object.entries(o.art || {}).forEach(([k, v]) => a[cln(k)] = +v || 0); o.art = a;
     const fix = p => { p.n = cln(p.n); p.k = cln(p.k); if (!"GDMA".includes(p.q)) p.q = "M"; if (!["mid", "ind", "lid", "pq"].includes(p.pe)) p.pe = ""; fp(p) };
-    const ft = t => { t.n = cln(t.n); t.s = cln(t.s); if (!/^#[0-9a-f]{3,6}$/i.test(t.c)) t.c = "#555"; t.p.forEach(fix) };
+    const cti = x => x && typeof x == "object" ? { pr: Math.max(0, Math.min(2, Math.round(+x.pr) || 0)), es: Math.max(0, Math.min(4, Math.round(+x.es) || 0)), mc: Math.max(0, Math.min(1, Math.round(+x.mc) || 0)) } : null;
+    o.ti = cti(o.ti) || { pr: 1, es: 1, mc: 0 };
+    const ft = t => { t.ti = cti(t.ti); if (t.co && typeof t.co == "object") t.co = { n: cln(t.co.n), s: cln(t.co.s), ap: cln(t.co.ap), pf: PERF[t.co.pf] ? t.co.pf : "estrategista", full: cln(t.co.full), pr: Math.max(0, Math.min(100, +t.co.pr || 30)) }; else t.co = null; t.n = cln(t.n); t.s = cln(t.s); if (!/^#[0-9a-f]{3,6}$/i.test(t.c)) t.c = "#555"; t.p.forEach(fix) };
     o.T.forEach(ft); o.O = Array.isArray(o.O) ? o.O : null; if (o.O) o.O.forEach(ft);          // times da outra divisão
     o.div = o.div == "B" ? "B" : "A";
     o.hist = Array.isArray(o.hist) ? o.hist.slice(-60).map(h => ({ yr: +h.yr || 0, club: cln(h.club), comp: cln(h.comp), res: cln(h.res), t: h.t ? 1 : 0 })) : [];   // histórico de temporadas
@@ -253,12 +288,12 @@ function san(o) {
     if (Array.isArray(o.I)) o.I.forEach(ft); else o.I = null;                                          // clubes internacionais
     const dc = v => typeof v == "string" ? cln(v) : Array.isArray(v) ? v.map(dc) : v && typeof v == "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [cln(k), dc(x)])) : v;   // limpa textos de qualquer estrutura
     o.cmp = o.mode == "nac" && o.cmp && typeof o.cmp == "object" ? dc(o.cmp) : null; o.chm = Array.isArray(o.chm) ? dc(o.chm).slice(-40) : []; o.h2h = o.h2h && typeof o.h2h == "object" ? dc(o.h2h) : {};
-    o.ch = o.ch && typeof o.ch == "object" ? dc(o.ch) : null; o.lq = Array.isArray(o.lq) ? o.lq.map(cln).slice(0, 4) : null; o.wch = Array.isArray(o.wch) ? dc(o.wch).slice(-14) : []; o.wcy = +o.wcy || 0; o.form = Array.isArray(o.form) ? o.form.map(x => +x || 0).slice(-5) : []; o.pc = null; o.rx = Array.isArray(o.rx) ? dc(o.rx).slice(-8) : []; o.rvm = null; const nn = x => +x || 0; o.ld = o.ld && typeof o.ld == "object" ? { inc: nn(o.ld.inc), wg: nn(o.ld.wg), mt: nn(o.ld.mt), bn: nn(o.ld.bn), gt: nn(o.ld.gt) } : null; o.lr = o.lr && typeof o.lr == "object" ? { inc: nn(o.lr.inc), wg: nn(o.lr.wg), mt: nn(o.lr.mt), bn: nn(o.lr.bn), gt: nn(o.lr.gt) } : null; o.cs = nn(o.cs); o.rbn = nn(o.rbn); o.rgt = nn(o.rgt); o.ac = []; o.lx = null; o.md = null; o.noArt = 0; o.cdr = cln(o.cdr) || null; o.cdp = cln(o.cdp) || null;
+    o.ch = o.ch && typeof o.ch == "object" ? dc(o.ch) : null; o.lq = Array.isArray(o.lq) ? o.lq.map(cln).slice(0, 4) : null; o.wch = Array.isArray(o.wch) ? dc(o.wch).slice(-14) : []; o.wcy = +o.wcy || 0; o.form = Array.isArray(o.form) ? o.form.map(x => +x || 0).slice(-5) : []; o.pc = null; o.rx = Array.isArray(o.rx) ? dc(o.rx).slice(-8) : []; o.tp = Array.isArray(o.tp) ? dc(o.tp).slice(-12).filter(c => PERF[c.pf]) : []; o.mn = Array.isArray(o.mn) ? dc(o.mn).slice(-14) : []; o.rvl = o.rvl && typeof o.rvl == "object" ? dc(o.rvl) : {}; o.tut = Number.isInteger(o.tut) ? o.tut : -1; o.dd = o.dd && typeof o.dd == "object" ? o.dd : {}; o.hi = ""; o.evl = Array.isArray(o.evl) ? o.evl.map(x => +x || 0).slice(-12) : []; o.evc = cln(o.evc); o.rvm = null; const nn = x => +x || 0; o.ld = o.ld && typeof o.ld == "object" ? { inc: nn(o.ld.inc), wg: nn(o.ld.wg), mt: nn(o.ld.mt), bn: nn(o.ld.bn), gt: nn(o.ld.gt) } : null; o.lr = o.lr && typeof o.lr == "object" ? { inc: nn(o.lr.inc), wg: nn(o.lr.wg), mt: nn(o.lr.mt), bn: nn(o.lr.bn), gt: nn(o.lr.gt) } : null; o.cs = nn(o.cs); o.rbn = nn(o.rbn); o.rgt = nn(o.rgt); o.ac = []; o.lx = null; o.md = null; o.noArt = 0; o.cdr = cln(o.cdr) || null; o.cdp = cln(o.cdp) || null;
     o.cp = Math.max(30, Math.min(99, +o.cp || clubForce(o.T[o.me] ? o.T[o.me].n : ""))); const fl = x => Math.max(1, Math.min(5, Math.round(+x) || 1));
     o.fac = o.fac ? { est: fl(o.fac.est), cat: fl(o.fac.cat), ct: fl(o.fac.ct), med: fl(o.fac.med) } : facFor(o.cp);   // instalações
     o.ev = Number.isInteger(o.ev) && o.ev >= 0 && o.ev < EV.length ? o.ev : null; o.sc = Number.isInteger(o.sc) && o.sc >= 0 && o.sc < SC.length ? o.sc : null; o.evr = cln(o.evr); o.evp = cln(o.evp); o.rvn = cln(o.rvn); o.lsc = +o.lsc || 0; o.goal = +o.goal || 0; o.wk = null; o.wkd = null; o.jm = cln(o.jm); o.pm = []; o.yn = [];                                              // prestígio do treinador
     o.res = o.res && Array.isArray(o.res.A) && Array.isArray(o.res.B) ? { A: o.res.A.map(cln), B: o.res.B.map(cln) } : null;
-    (o.mk || []).forEach(fix); return o
+    (o.mk || []).forEach(fix); o.v = SAVE_V; return o
 }
 // Tela de backup (copiar/colar o save)
 function bk() {
@@ -280,15 +315,108 @@ const ef = (p, T, i) => p.r * (p.q == FF(T).r[i] ? 1 : .82);                   /
 const al = (T, a) => { const f = a.filter(i => !T.p[i].out); return f.length ? f : a }; // tira expulsos da lista
 // Sorteia n lances de um jogo. lo/sp = faixa de minutos. tH/tA = tática (ataque/retranca) de cada lado.
 // Sorteia UM lance no minuto m. É chamado na hora em que o lance acontece, assim cansaço, lesões e substituições entram na conta.
+// ===== TÉCNICOS DA IA, DEMISSÕES E MERCADO VIVO =====
+// Cria um técnico (nome, apelido, perfil e pressão do cargo). pf = perfil (ou sorteado).
+function mkCoach(pf) {
+    const n = pk(TFN), sn = pk(TSN), ap = pk(TAP), hon = ["Professor", "Dr.", "Seu", "Coronel", "Sargento"].includes(ap);
+    return { n, s: sn, ap, pf: pf || pk(Object.keys(PERF)), full: hon ? ap + " " + n + " " + sn : n + " \"" + ap + "\" " + sn, pr: 25 + R(20) }
+}
+// Registra uma notícia dos bastidores (demissões, contratações e transferências entre clubes da IA)
+function mnews(t) { G.mn = (G.mn || []).concat([{ t, r: G.r, y: G.yr }]).slice(-14) }
+const coachThr = t => 78 + (PERF[t.co.pf].pac - 50);                                           // pressão que derruba o técnico (diretoria paciente = limite maior)
+// Demite o técnico de um clube da IA; o clube contrata um desempregado (se houver) ou um novo nome. why = motivo para a manchete.
+function fireCoach(t, why) {
+    const old = t.co, pool = G.tp = G.tp || [];
+    pool.push({ n: old.n, s: old.s, ap: old.ap, pf: old.pf, full: old.full, from: t.n });         // o demitido vai para a fila de desempregados
+    const cand = pool.filter(c => c.from != t.n).sort(() => Math.random() - .5)[0];
+    if (cand) pool.splice(pool.indexOf(cand), 1);
+    const nw = cand || mkCoach();
+    t.co = { n: nw.n, s: nw.s, ap: nw.ap, pf: nw.pf, full: nw.full, pr: 30 }; t.ti = aiTi(t);
+    t.p.forEach(p => p.mo = cl((p.mo == null ? 70 : p.mo) + 8));                                   // "efeito técnico novo": o elenco ganha moral
+    mnews(old.full + " é demitido do " + t.n + " (" + why + "). " + t.co.full + " assume" + (cand ? ", vindo do desemprego" : "") + ".");
+    G.tp = pool.slice(-12)
+}
+// A cada rodada, a diretoria de cada clube avalia o técnico pela posição na tabela em relação ao que o elenco prometia
+function coachCheck() {
+    if (G.st != "liga" || !G.m.length || G.r < Math.max(3, Math.floor(G.F.length * .2))) return; const my = G.T[G.me];
+    [...new Set(G.T.map(t => t.g))].forEach(g => {
+        const rows = tab(g), ex = G.T.map((t, i) => i).filter(i => G.T[i].g == g).sort((a, b) => G.T[b].str - G.T[a].str);
+        rows.forEach((x, p) => {
+            const t = G.T[x.i]; if (t == my || !t.co) return;
+            const diff = p - ex.indexOf(x.i);                                                       // positivo = abaixo do esperado
+            t.co.pr = Math.max(0, Math.min(100, t.co.pr + (diff >= 5 ? 4 : diff >= 3 ? 2 : diff <= -3 ? -3 : diff <= -1 ? -1 : 0)));
+            if (t.co.pr >= coachThr(t)) fireCoach(t, diff >= 3 ? "campanha abaixo do esperado" : "pressão da diretoria")
+        })
+    })
+}
+// Balanço do fim da temporada: ordens = listas de times na ordem final de cada divisão/grupo (do campeão ao último)
+function coachSeason(ordens) {
+    const my = G.T[G.me];
+    ordens.forEach(ord => {
+        const ex = ord.slice().sort((a, b) => b.str - a.str);
+        ord.forEach((t, p) => {
+            if (t == my || !t.co) return; const diff = p - ex.indexOf(t);
+            t.co.pr = Math.max(0, Math.min(100, t.co.pr + (diff >= 6 ? 25 : diff >= 4 ? 12 : diff <= -4 ? -15 : 0) + (p == 0 ? -30 : 0) + (p >= ord.length - (ord.length >= 8 ? 3 : 1) ? 20 : 0)));
+            if (t.co.pr >= coachThr(t) || (p >= ord.length - (ord.length >= 8 ? 3 : 1) && Math.random() < .25)) fireCoach(t, ord.length >= 8 && p >= ord.length - 3 ? "rebaixamento" : "má temporada");
+            else t.co.pr = Math.max(20, t.co.pr - 25)                                               // nova temporada, novo crédito
+        })
+    })
+}
+// Quando você muda de clube, o clube antigo contrata um técnico e o técnico do clube novo vai para a fila de desempregados
+function swapCoach(old, nw) {
+    if (nw.co) { (G.tp = G.tp || []).push({ n: nw.co.n, s: nw.co.s, ap: nw.co.ap, pf: nw.co.pf, full: nw.co.full, from: nw.n }); nw.co = null }
+    old.co = mkCoach(); old.ti = aiTi(old); mnews(old.co.full + " assume o " + old.n + ".")
+}
+// MERCADO VIVO: nas janelas, clubes da IA com um titular fraco procuram reforço em outros clubes (troca com dinheiro) e a notícia vai para os bastidores
+function aiMarket() {
+    const my = G.T[G.me], all = G.T.concat(G.O || []).filter(t => t != my).sort(() => Math.random() - .5); let n = 0;
+    all.forEach(b => {
+        if (n >= 7 || Math.random() < .5) return;                                                   // nem todo clube mexe a cada janela
+        const st = b.p.slice(0, 11), avg = st.reduce((a, p) => a + p.r, 0) / 11, wi = st.map((p, i) => i).filter(i => i > 0).reduce((a, i) => st[i].r < st[a].r ? i : a, 1), w = st[wi];
+        if (w.r > avg - 2) return;                                                                  // sem carência clara
+        const bud = Math.round(Math.pow(Math.max(0, b.str - 55), 2) * 3000 * infl() * (.6 + R(8) / 10)); let bst = null;   // orçamento da janela
+        all.forEach(s2 => { if (s2 == b) return; s2.p.forEach((p, j) => { if (p.q != w.q || p.n == s2.s || p.r < w.r + 4 || p.r > w.r + 14 || p.ag > 33) return; const price = Math.round(val(p) * 1.15), net = price - Math.round(val(w) * .6); if (net > bud || net < 0) return; if (!bst || p.r > bst.p.r) bst = { s: s2, j, p, net } }) });
+        if (!bst) return;
+        const bi = b.p.indexOf(w); b.p[bi] = bst.p; bst.s.p[bst.j] = w; bst.p.ct = 2 + R(3); w.ct = 2 + R(3); bst.p.mo = 75;   // troca: o comprador leva o reforço e cede o jogador fraco
+        b.str = S(b); bst.s.str = S(bst.s); n++;
+        mnews(bst.p.n + " (" + bst.p.q + " " + Math.round(bst.p.r) + ") deixa o " + bst.s.n + " e vai para o " + b.n + ". O " + bst.s.n + " recebe " + w.n + " e " + fmt(bst.net) + ".")
+    })
+}
+// Textos dos bastidores e da rivalidade
+const mnHtml = () => { const l = (G.mn || []).filter(x => x.y == G.yr && G.r - x.r <= 4).slice(-4).reverse(); return l.length ? `<b class="db mt6">📋 Bastidores do futebol</b>${l.map(x => `<p class="my4">• ${x.t}</p>`).join("")}` : "" };
+const rvLbl = n => { const v = (G.rvl || {})[n] || 0; return v < 15 ? "fria" : v < 40 ? "morna" : v < 70 ? "quente" : "fervendo" };
+// Tela dos técnicos: quem treina cada clube, perfil, situação no cargo, desempregados e notícias
+function bastidores() {
+    const my = G.T[G.me], rows = [...new Set(G.T.map(t => t.g))].flatMap(g => tab(g).map(x => G.T[x.i]));
+    const sit = t => t.co.pr >= coachThr(t) - 10 ? "🔥 ameaçado" : t.co.pr >= coachThr(t) - 30 ? "⚠️ pressionado" : "🙂 tranquilo";
+    $("#app").innerHTML = `<h2>📋 Técnicos e bastidores</h2>
+<div class="card"><b>Técnicos dos clubes</b>${rows.filter(t => t != my && t.co).map(t => `<div class="my6"><b>${t.n}</b> · ${t.co.full}<small class="db">${PERF[t.co.pf].n}: ${PERF[t.co.pf].d}. ${sit(t)}${(G.rvl || {})[t.n] ? " · rivalidade " + rvLbl(t.n) : ""}</small></div>`).join("")}</div>
+<div class="card"><b>Técnicos desempregados</b>${(G.tp || []).length ? (G.tp || []).map(c => `<div class="my4">${c.full} <small>(${PERF[c.pf] ? PERF[c.pf].n : ""}, ex-${c.from})</small></div>`).join("") : "<p class=\"my4\">Nenhum no momento.</p>"}</div>
+<div class="card"><b>Últimas notícias dos bastidores</b>${(G.mn || []).slice(-8).reverse().map(x => `<p class="my4">• ${x.t}</p>`).join("") || "<p class=\"my4\">Ainda nada.</p>"}</div>
+<button class="w" id="bb">Voltar ao clube</button>`;
+    $("#bb").onclick = hub
+}
+// ===== INSTRUÇÕES TÁTICAS (TAC e TM, em dados.js) =====
+const DEFTI = { pr: 1, es: 1, mc: 0 };                                          // padrão: pressão média, estilo equilibrado, marcação por zona
+const tiOf = T => T === G.T[G.me] ? (G.ti || DEFTI) : (T.ti || DEFTI);         // instruções do time (as suas ficam em G.ti; as da IA no próprio time)
+const tmod = T => { const t = tiOf(T), r = { atk: 0, pg: 0, pd: 0, fat: 0, card: 0 }; [TAC.press[t.pr][2], TAC.estilo[t.es][2], TAC.marc[t.mc][2]].forEach(m => { for (const k in r) r[k] += m[k] || 0 }); return r };   // soma dos efeitos das 3 instruções
+// Instruções de um clube da IA: pelo perfil do técnico (se houver) ou pela força de cada setor
+function aiTi(t) {
+    const pf = t.co && PERF[t.co.pf];
+    if (pf && Math.random() > .2) return { pr: pf.ti[0], es: pf.ti[1], mc: pf.ti[2] };                     // em 80% das vezes o time joga como o perfil do técnico manda
+    const st = t.p.slice(0, 11), f = FM["4-3-3"], avg = k => { const a = st.filter((p, i) => f.r[i] == k); return a.length ? a.reduce((x, p) => x + p.r, 0) / a.length : 0 }, at = avg("A"), df = avg("D");
+    return { pr: at - df >= 4 ? 2 : df - at >= 4 ? 0 : 1, es: at - df >= 4 ? pk([0, 4]) : df - at >= 4 ? pk([2, 3]) : pk([1, 1, 0, 2]), mc: Math.random() < .25 ? 1 : 0 }
+}
 function simOne(H, A, tH, tA, m) {
     const me = G.T[G.me], tb = (G.tb || 0) + (G.wk ? G.wk.tb : 0);             // tb = ânimo do vestiário + preparação da semana decisiva
     const opp = H == me ? A : A == me ? H : null, rb = opp && G.rvm && opp.n == G.rvm ? 3 : 0;   // rb: rival provocado chega com sangue nos olhos (+3 de força e mais chance de gol)
-    const st = [S(H) + (H == me ? G.b.t / 17 + tb : 3) + (opp === H ? rb : 0), S(A) + (A == me ? tb : 0) + (opp === A ? rb : 0)];   // força (com fator casa/torcida)
+    const mH = tmod(H), mA = tmod(A);                                           // efeitos das instruções dos dois times
+    const st = [S(H) + (H == me ? G.b.t / 17 + tb : 3) + (opp === H ? rb : 0) + mH.atk, S(A) + (A == me ? tb : 0) + (opp === A ? rb : 0) + mA.atk];   // força (com fator casa/torcida)
     const s = Math.random() < st[0] / (st[0] + st[1]) ? 0 : 1;                  // quem ataca neste lance
     const T = s ? A : H, D = s ? H : A, ta = s ? tA : tH, td = s ? tH : tA;
     const ai = pk(al(T, sl(T, "A").concat(sl(T, "A"), sl(T, "M")))), a = T.p[ai]; // atacante
     const k = D.p[0], d = D.p[pk(al(D, sl(D, "D")))];                            // goleiro e zagueiro
-    const pg = (.23 + (ef(a, T, ai) - ef(k, D, 0)) / 160 + .03 * ta - .02 * td + (T == me ? FV()[0] : 0) - (D == me ? FV()[1] : 0) + (D == me ? AD() : T == me ? -AD() : 0) + (s ? 0 : .02) + (a.pe == "pq" ? .02 : 0) + (rb && T === opp ? .03 : 0)) * (G.wxi == 3 ? .85 : 1), r = Math.random(); // pg = chance de gol
+    const pg = (.23 + (ef(a, T, ai) - ef(k, D, 0)) / 160 + .03 * ta - .02 * td + (T == me ? FV()[0] : 0) - (D == me ? FV()[1] : 0) + (D == me ? AD() : T == me ? -AD() : 0) + (s ? 0 : .02) + (a.pe == "pq" ? .02 : 0) + (rb && T === opp ? .03 : 0) + (T === H ? mH.pg - mA.pd : mA.pg - mH.pd) + TM[tiOf(T).es][tiOf(D).es] - (tiOf(D).mc == 1 && a.r >= 88 ? .02 : 0)) * (G.wxi == 3 ? .85 : 1), r = Math.random(); // pg = chance de gol
     let t, x;                                                                    // t = texto, x = tipo (g gol, d defesa, t trave, f fora/falta)
     if (r < pg) { x = "g"; t = pk([`GOOOL! ${a.k} manda para as redes!`, `Que pancada de ${a.k}! É gol, meus senhores!`]) }
     else if (r < pg + .28) { x = "d"; t = `${a.k} chuta forte... ${k.k} espalma! Que defesa!` }
@@ -296,7 +424,7 @@ function simOne(H, A, tH, tA, m) {
     else if (r < pg + .52) { x = "f"; t = `${a.k} finaliza... pra fora, tirando tinta do travessão.` }
     else {
         x = "f"; t = `Falta de ${d.k} em ${a.k}.`;
-        if (Math.random() < (d.pe == "ind" ? .55 : .4)) { d.y++; t += ` Cartão amarelo para ${d.k}!`; if (d.y > 1) { d.y = 0; d.out = 1; d.rd = 1; d.inj = 2; t += ` É o segundo! ${d.k} está expulso!` } } // indisciplinado leva mais cartões
+        if (Math.random() < (d.pe == "ind" ? .55 : .4) + (D === H ? mH.card : mA.card)) { d.y++; t += ` Cartão amarelo para ${d.k}!`; if (d.y > 1) { d.y = 0; d.out = 1; d.rd = 1; d.inj = 2; t += ` É o segundo! ${d.k} está expulso!` } } // indisciplinado leva mais cartões
         if (Math.random() < (T == me ? .15 - .025 * (nvl("med") - 1) : .15)) { a.inj = 3; t += ` ${a.k} fica caído... parece contusão.` }                                           // lesão
     }
     return { m, s, ai, x, t, k: a.k, gk: k.k, df: d.k }
@@ -314,7 +442,7 @@ const quick = (h, a, mine) => {
     r.ev.forEach(e => e.x == "g" && art(e.s ? a : h, e.k));                    // registra artilheiros
     return r.g
 };
-const tire = T => T.p.slice(0, 11).forEach(p => p.e = Math.max(15, p.e - 10 - R(8) - (G.wxi == 4 ? 5 : 0))); // cansaço pós-jogo
+const tire = T => T.p.slice(0, 11).forEach(p => p.e = Math.max(15, p.e - 10 - R(8) - (G.wxi == 4 ? 5 : 0) - tmod(T).fat)); // cansaço pós-jogo
 const art = (t, k) => { if (G.noArt) return; const q = G.T[t].n + "|" + k; G.art[q] = (G.art[q] || 0) + 1 };                      // +1 gol para o artilheiro
 const tp = () => Object.entries(G.art).sort((a, b) => b[1] - a[1]).slice(0, 3);                              // top 3 artilheiros
 // Registra o resultado de um jogo (l=1 se vale para a liga)
@@ -347,7 +475,8 @@ const goalTxt = () => MD == "nac" && G.div == "B" ? (gn() == 4 ? "conquistar o a
 
 /* ===== 7. TELAS: INÍCIO, NOVO JOGO, HUB ================================== */
 function start() {
-    $("#app").innerHTML = `<h1>Técnico de Botão</h1>
+    let bad = false; try { bad = !load() && !!rawSave("tb2") } catch (e) { }       // existe save, mas não foi possível ler?
+    $("#app").innerHTML = `${bad ? `<div class="card"><b>⚠️ O save atual não pôde ser lido.</b><p class="my4">Mas há cópias automáticas guardadas.</p><button class="g w" id="rcv">Restaurar um backup</button></div>` : ""}<h1>Técnico de Botão</h1>
 <p class="tc m0">${compName()}, era de ouro. Rádio GS Bebel no ar.</p>
 <details class="card"><summary>Como jogar</summary>
 <p>Escolha a competição e um clube, monte o time na prancheta e jogue as rodadas. No Carioca, os 2 primeiros de cada grupo vão ao mata-mata; no Brasileirão, vale a tabela de pontos corridos. Cuide das três barras: se a diretoria zerar, você é demitido. Entrevistas, conversa de vestiário, moral dos jogadores, contratos e mercado também mexem nelas. O mercado só abre na janela de transferências.</p></details>
@@ -369,13 +498,13 @@ ${load() ? '<button class="w mt8" id="ct">Continuar jogo salvo</button>' : ""}<b
     document.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { MD = b.dataset.m; NM = cln($("#nm").value); start() }); // troca de competição recarrega a tela
     $("#go").onclick = () => { if (load() && !$("#go").dataset.c) { $("#go").dataset.c = 1; $("#go").textContent = "Já existe um save! Toque de novo para substituir"; return } newGame(cln($("#nm").value) || "Professor", sel, T) };
     if ($("#ct")) $("#ct").onclick = () => { G = load(); hub() };
-    $("#ib").onclick = bk;
+    $("#ib").onclick = bk; if ($("#rcv")) $("#rcv").onclick = recover;
     $("#ch0").onclick = () => { NM = cln($("#nm").value); chalScreen() }; $("#ac0").onclick = () => achScreen(start);
     $("#dc").onchange = () => { NM = cln($("#nm").value); DD = +$("#dc").value; start() }
 }
 // Cria uma carreira nova. coach=nome, me=índice do seu clube, T=times
 function newGame(coach, me, T, div) {
-    G = { coach, me, T, mode: MD, div: div || "A", O: null, res: null, hist: [], rep: 20, cp: clubForce(T[me].n), fac: facFor(clubForce(T[me].n)), ev: null, chm: [], h2h: {}, ac: [], ch: null, lq: null, wch: [], form: [], rx: [], yr: DD, dif: DF, r: 0, st: "liga", m: [], tac: 0, tb: 0, b: { t: 60, d: 60, v: 60 }, K: [], msg: "", tab: T[me].g };
+    G = { coach, me, T, mode: MD, div: div || "A", O: null, res: null, hist: [], rep: 20, cp: clubForce(T[me].n), fac: facFor(clubForce(T[me].n)), ev: null, chm: [], h2h: {}, ac: [], ch: null, lq: null, wch: [], form: [], rx: [], ti: { pr: 1, es: 1, mc: 0 }, tut: tutDone() ? -1 : 0, dd: {}, v: SAVE_V, yr: DD, dif: DF, r: 0, st: "liga", m: [], tac: 0, tb: 0, b: { t: 60, d: 60, v: 60 }, K: [], msg: "", tab: T[me].g };
     // b = barras (t torcida, d diretoria, v vestiário) | K = jogos do mata-mata | tac = tática | tb = ânimo do intervalo
     if (MD == "nac") { G.O = mk(G.div == "B" ? NAC : NAB); G.I = mk(INT); G.cmp = { lib: buildLib(), cdb: buildCdb() } }   // outra divisão, clubes internacionais e copas
     G.F = fixt(); injectProsp(); G.msg = (G.pm || []).join(" "); G.pm = []; hub()
@@ -392,7 +521,7 @@ function hub() {
     G.art = G.art || {}; G.yr = G.yr || 1950; DD = Math.floor(G.yr / 10) * 10;
     if (G.mode == "nac" && !G.O) { G.div = G.div || "A"; G.O = mk(G.div == "B" ? NAC : NAB) } // saves antigos ganham a outra divisão
     if (G.mode == "nac" && !G.I) { G.I = mk(INT); G.cmp = { lib: buildLib(), cdb: buildCdb() } }   // saves antigos ganham clubes internacionais e copas
-    G.chm = G.chm || []; G.h2h = G.h2h || {}; G.rx = G.rx || [];
+    G.chm = G.chm || []; G.h2h = G.h2h || {}; G.rx = G.rx || []; G.ti = G.ti || { pr: 1, es: 1, mc: 0 }; G.T.concat(G.O || [], G.I || []).forEach(t => { if (!t.co && t != G.T[G.me]) t.co = mkCoach(); if (!t.ti) t.ti = aiTi(t) });   // saves antigos ganham instruções if (G.tut == null) G.tut = -1; G.dd = G.dd || {};
     if (G.cash == null) G.cash = 3e6 * infl();                                  // caixa inicial
     if (!G.ld) { G.ld = { inc: 0, wg: 0, mt: 0, bn: 0, gt: 0 }; G.cs = G.cash }  // balanço da temporada (cs = caixa no início)
     if (!G.mk) G.mk = mkm();                                                    // lista de jogadores à venda
@@ -409,7 +538,7 @@ function hub() {
     if (wcDue()) nx = "🌍 Copa do Mundo " + G.yr + ": a rádio GS Bebel transmite os jogos do Brasil!";
     const acH = (G.ac || []).length ? `<div class="card"><b>🏅 Nova conquista!</b>${G.ac.map(x => `<p class="my4">${x}</p>`).join("")}</div>` : ""; G.ac = [];
     const warn = b.d < 30 ? "A diretoria já procura outro nome para o seu lugar." : b.t < 30 ? "A torcida lota a arquibancada de lenços brancos." : b.v < 30 ? "O vestiário está rachado." : G.cash < 0 ? "O clube está no vermelho e a diretoria cobra." : "";
-    $("#app").innerHTML = `<div class="card">
+    $("#app").innerHTML = `${tutCard()}${hintCard()}<div class="card">
 <div class="row"><div><h2>${me.n}</h2>Téc. ${G.coach}</div><small>${G.mode == "nac" ? compName() : "Grupo " + me.g} · ${G.yr}</small></div>
 ${bar("Torcida", b.t, "#C9A227")}${bar("Diretoria", b.d, "#5B3A6B")}${bar("Vestiário", b.v, "#4A5D3A")}${bar("Poder do clube", Math.round(G.cp), "#2D5BA8")}${warn || SV === 0 ? `<p class="cb">${warn || "Não foi possível salvar neste navegador. Faça o backup do save."}</p>` : ""}
 <p class="my6">Meta da diretoria: ${goalTxt()}.</p></div>
@@ -433,7 +562,13 @@ ${acH}${chCard()}${wkCard()}${evCard()}${advCard()}${extra()}${rnd()}<div class=
     if ($("#cb2")) $("#cb2").onclick = club;
     if ($("#cp2")) $("#cp2").onclick = cups;
     if ($("#ad1")) $("#ad1").onclick = club;
-    if ($("#sgt")) $("#sgt").onclick = () => { G.tac = G.tacS; hub() };                  // aplica a tática sugerida pelo auxiliar
+    if ($("#sgt")) $("#sgt").onclick = () => { G.tac = G.tacS; G.ti = Object.assign({}, G.tiS); hub() };
+    if ($("#tu1")) $("#tu1").onclick = () => { G.tut++; if (G.tut >= TUT.length) tutEnd(); hub() };      // guia: próximo passo
+    if ($("#tu2")) $("#tu2").onclick = () => { tutEnd(); hub() };                                       // guia: pular
+    if ($("#tu3")) $("#tu3").onclick = () => { G.tut = 0; hub() };                                      // rever o guia
+    if ($("#hd")) $("#hd").onclick = () => { G.dd[G.hi] = 1; hub() };                                   // dica entendida
+    if ($("#rcv2")) $("#rcv2").onclick = recover;
+    if ($("#bsb")) $("#bsb").onclick = bastidores;                  // aplica a tática sugerida pelo auxiliar
     if ($("#ad2")) $("#ad2").onclick = mkt;
     if ($("#wk0")) { for (let k = 0; k < 3; k++) $("#wk" + k).onclick = () => prep(k) }
     if ($("#ev0")) $("#ev0").onclick = () => resolveEv(0);
@@ -445,10 +580,10 @@ ${acH}${chCard()}${wkCard()}${evCard()}${advCard()}${extra()}${rnd()}<div class=
 }
 // Cartões do hub: notícias, caixa, folha salarial, janela, proposta, Bola de Prata, artilharia
 function extra() {
-    return `<div class="card"><b>📰 Jornal da Semana</b>${rxHtml()}${(G.nw || []).map(x => `<p class="my4">• ${x}</p>`).join("")}
+    return `<div class="card"><b>📰 Jornal da Semana</b>${rxHtml()}${mnHtml()}${(G.nw || []).map(x => `<p class="my4">• ${x}</p>`).join("")}
 <div class="row mt8"><span>Caixa: ${fmt(G.cash)}</span><button class="g" id="mk">Mercado</button></div>
 <small>Folha salarial: ${fmt(wages())}/rodada · ${janela() ? "🔓 janela de transferências ABERTA" : "🔒 janela fechada" + (G.st == "liga" && nextWin() ? " (abre na rodada " + nextWin() + ")" : "")}</small>
-<div class="tg mt8"><button id="cb2">🏟️ Clube</button>${G.cmp && (G.cmp.lib || G.cmp.cdb) ? `<button id="cp2">🌎 Copas</button>` : ""}<button id="tp">🏆 Troféus (${G.hist.filter(h => h.t).length})</button></div></div>${G.of ? `<div class="card"><b>Proposta pelo craque ${G.T[G.me].s}</b><p class="my4">${G.of.c} oferece ${fmt(G.of.v)}.</p><div class="tg"><button id="of1">Vender</button><button id="of0">Recusar</button></div></div>` : ""}${G.st == "fim" && G.bpw ? `<div class="card"><b>Bola de Prata ${G.yr}</b><p class="my4">${G.bpw}</p></div>` : ""}<details class="card"><summary><b>⚙️ Mais opções</b> · som, backup e dificuldade</summary><button class="w mt8" id="snd">Som: ${SFX.on() ? "ligado" : "desligado"}</button><button class="w mt8" id="sv">Backup do save</button><p class="lb6">Dificuldade da IA:</p><div class="tg">${["Fácil", "Normal", "Difícil"].map((l, i) => `<button data-d="${i}" class="${(G.dif == null ? 1 : G.dif) == i ? "on" : ""}">${l}</button>`).join("")}</div></details><details class="card"><summary><b>Artilharia</b></summary>${tp().map(([k, n]) => `<div class="row"><span>${k.replace("|", " · ")}</span><span>${n}</span></div>`).join("") || "<br>Nenhum gol ainda."}</details>`
+<div class="tg mt8"><button id="cb2">🏟️ Clube</button>${G.cmp && (G.cmp.lib || G.cmp.cdb) ? `<button id="cp2">🌎 Copas</button>` : ""}<button id="tp">🏆 Troféus (${G.hist.filter(h => h.t).length})</button></div></div>${G.of ? `<div class="card"><b>Proposta pelo craque ${G.T[G.me].s}</b><p class="my4">${G.of.c} oferece ${fmt(G.of.v)}.</p><div class="tg"><button id="of1">Vender</button><button id="of0">Recusar</button></div></div>` : ""}${G.st == "fim" && G.bpw ? `<div class="card"><b>Bola de Prata ${G.yr}</b><p class="my4">${G.bpw}</p></div>` : ""}<details class="card"><summary><b>⚙️ Mais opções</b> · som, backup e dificuldade</summary><button class="w mt8" id="snd">Som: ${SFX.on() ? "ligado" : "desligado"}</button><button class="w mt8" id="sv">Backup do save</button><button class="w mt8" id="rcv2">Restaurar backup automático</button><button class="w mt8" id="tu3">Rever o guia do técnico</button><button class="w mt8" id="bsb">📋 Técnicos e bastidores</button><p class="lb6">Dificuldade da IA:</p><div class="tg">${["Fácil", "Normal", "Difícil"].map((l, i) => `<button data-d="${i}" class="${(G.dif == null ? 1 : G.dif) == i ? "on" : ""}">${l}</button>`).join("")}</div></details><details class="card"><summary><b>Artilharia</b></summary>${tp().map(([k, n]) => `<div class="row"><span>${k.replace("|", " · ")}</span><span>${n}</span></div>`).join("") || "<br>Nenhum gol ainda."}</details>`
 }
 // Resultados da última rodada e jogos da próxima
 function rnd() { if (G.st != "liga") return ""; const nm = i => G.T[i].n, last = G.m.filter(m => m.l && m.r == G.r - 1).map(m => `${nm(m.h)} ${m.gh} x ${m.ga} ${nm(m.a)}`), nx = G.F[G.r] ? G.F[G.r].map(([h, a]) => `${nm(h)} x ${nm(a)}`) : []; return `<details class="card"><summary><b>Resultados da rodada</b></summary>${last.map(x => `<div>${x}</div>`).join("") || "<div>—</div>"}${nx.length ? `<b class="db mt6">Próxima rodada</b>${nx.map(x => `<div>${x}</div>`).join("")}` : ""}</details>` }
@@ -500,7 +635,9 @@ function rest() {
         if (G.r >= 3 && G.yr - (G.lsc || 0) >= 2 && Math.random() < .025 + (G.b.d < 40 ? .02 : 0) + med * .01) { G.sc = R(SC.length); G.lsc = G.yr }
         else if (Math.random() < .12) pickEv()
     }
-    if (G.st == "liga" && G.r == Math.floor(G.F.length / 2)) midPlan();          // no meio da temporada a diretoria pode mudar o plano
+    if (G.st == "liga" && G.r == Math.floor(G.F.length / 2)) midPlan();
+    coachCheck();                                                                // diretorias da IA avaliam os técnicos
+    if (G.st == "liga" && G.r > 0 && jw(G.r) && !jw(G.r - 1)) aiMarket();       // a janela do meio da temporada abriu: a IA negocia          // no meio da temporada a diretoria pode mudar o plano
     if (my.p.slice(0, 11).some(p => p.pe == "lid") && Math.random() < .5) G.b.v = cl(G.b.v + 1);   // líder ajuda o vestiário
     my.p.forEach(p => { if (p.pe == "ind" && Math.random() < .15) p.mo = cl(p.mo - 8) });        // indisciplinado se desmotiva fácil
     const s = my.p.find(p => p.n == my.s);                                                      // proposta pelo seu craque (só na janela)
@@ -524,15 +661,15 @@ function adv() {
         const w = []; let mine = null;
         G.K.forEach(([h, a]) => { if (h == G.me || a == G.me) mine = [h, a]; else w.push(win(h, a, quick(h, a))) });
         const fin = () => {
-            rest(); if (G.b.d <= 0) return fired();
+            rest(); const out = G.b.d <= 0, go = () => out ? fired() : hub();   // demissão só depois de fechar a rodada do mata-mata
             if (G.st == "final") {
                 G.champ = w[0]; G.st = "fim";
                 if (G.champ == G.me) { G.b.t = cl(G.b.t + 15); G.b.d = cl(G.b.d + 10); hist("Campeão", 1, 18); G.msg = "CAMPEÃO! A cidade parou. A diretoria quer renovar por dez anos. 🏆 Troféu na sala de troféus." }
                 else { hist("Vice-campeão", 0, 6); G.msg = "Vice-campeão. A temporada foi digna." }
-                return hub()
+                return go()
             }
-            if (!w.includes(G.me)) { G.st = "fim"; G.champ = win(w[0], w[1], quick(w[0], w[1])); G.msg = "Eliminado na semifinal. Xiiii. A diretoria reavalia o seu trabalho. Campeão: " + G.T[G.champ].n + "."; G.b.d = cl(G.b.d - 10); hist("Eliminado na semifinal", 0, 3); return hub() }
-            G.K = [[w[0], w[1]]]; G.st = "final"; G.msg = "Você está na final!"; hub()
+            if (!w.includes(G.me)) { G.st = "fim"; G.champ = win(w[0], w[1], quick(w[0], w[1])); G.msg = "Eliminado na semifinal. Xiiii. A diretoria reavalia o seu trabalho. Campeão: " + G.T[G.champ].n + "."; G.b.d = cl(G.b.d - 10); hist("Eliminado na semifinal", 0, 3); return go() }
+            G.K = [[w[0], w[1]]]; G.st = "final"; G.msg = "Você está na final!"; go()
         };
         if (mine) play(mine[0], mine[1], g => { const me = mine[0] == G.me ? 0 : 1, x = g[0] == g[1] && G.pw != null ? (G.pw ? [0, 1] : [1, 0]) : [...g]; w.push(win(mine[0], mine[1], x)); after(g[me], g[1 - me], 0); h2hRec(G.T[mine[me ? 0 : 1]].n, g[me], g[1 - me]); matchAch(g, me, mine[0]); fin() });
         else fin()
@@ -562,7 +699,7 @@ function auto(n) {
 function endLg() {
     G.T.forEach(t => t.p.forEach(p => p.y = 0));
     const ar = tp()[0]; if (ar && ar[0].startsWith(G.T[G.me].n + "|")) { G.b.t = cl(G.b.t + 6); G.b.v = cl(G.b.v + 4) } // seu artilheiro = bônus
-    const A = tab("A"), B = tab("B"), q = [A[0].i, A[1].i, B[0].i, B[1].i];
+    const A = tab("A"), B = tab("B"), q = [A[0].i, A[1].i, B[0].i, B[1].i]; coachSeason([A.map(x => G.T[x.i]), B.map(x => G.T[x.i])]);
     if (!q.includes(G.me)) {
         const ps = tab(G.T[G.me].g).findIndex(x => x.i == G.me); G.st = "fim"; G.champ = bgKnock(q);   // o mata-mata é jogado em segundo plano
         if (ps < gn()) { G.b.d = cl(G.b.d + 6); G.msg = "Meta cumprida: " + (ps + 1) + "º lugar no grupo. A diretoria respira."; hist((ps + 1) + "º no grupo (meta cumprida)", 0, 2) } else { G.b.d = cl(G.b.d - 30); G.msg = "Fora do mata-mata e abaixo da meta."; hist("Fora do mata-mata", 0, -4) }
@@ -642,14 +779,26 @@ function injectProsp() {
     G.pm = out
 }
 
-const evTxt = x => x.replace(/\{r\}/g, G.evr || "o rival").replace(/\{p\}/g, G.evp || "um jogador").replace(/\{t\}/g, G.T[G.me].n);   // troca {r} (rival) e {p} (jogador) pelo nome
+// ===== GUIA DO TÉCNICO (primeira carreira) E DICAS SOLTAS =====
+const tutDone = () => rawSave("tbtut") == "1";                                  // o guia só aparece automaticamente se nunca foi concluído
+const tutEnd = () => { G.tut = -1; try { localStorage.setItem("tbtut", "1") } catch (e) { } };
+const tutCard = () => { if (G.tut == null || G.tut < 0 || !TUT[G.tut]) return ""; const [t, x] = TUT[G.tut]; return `<div class="card tut"><b>🎓 Guia do técnico (${G.tut + 1}/${TUT.length}) · ${t}</b><p class="my6">${x}</p><div class="tg"><button class="g" id="tu1">${G.tut + 1 < TUT.length ? "Entendi" : "Concluir"}</button><button id="tu2">Pular guia</button></div></div>` };
+// Dica solta (uma por vez, só depois do guia): aparece na primeira vez que a situação acontece. Os textos estão em DICAS (dados.js).
+function hintCard() {
+    if (G.tut >= 0) return ""; const my = G.T[G.me], st = my.p.slice(0, 11);
+    const c = [["evento", G.ev != null], ["janela", janela()], ["lesao", my.p.some(p => p.inj > 0 && !p.cv && !p.rd)], ["cansaco", st.reduce((a, p) => a + p.e, 0) / 11 < 70], ["contrato", G.st == "fim" || (G.r >= G.F.length * .6 && my.p.some(p => p.ct <= 1 && p.r >= 75))], ["copa", !!G.cmp && !!cupMine(G.r)]].find(([k, ok]) => ok && !G.dd[k]);
+    if (!c) return ""; G.hi = c[0];
+    return `<div class="card"><b>💡 Dica</b><p class="my4">${DICAS[c[0]]}</p><button class="w" id="hd">Entendi</button></div>`
+}
+const evTxt = x => x.replace(/\{r\}/g, G.evr || "o rival").replace(/\{p\}/g, G.evp || "um jogador").replace(/\{t\}/g, G.T[G.me].n).replace(/\{c\}/g, G.evc || "o técnico rival");   // troca {r} (rival) e {p} (jogador) pelo nome
 // Escolhe o imprevisto: jogador midiático/indisciplinado (30%), provocação de rival (25%) ou evento comum
 function pickEv() {
-    const my = G.T[G.me], pm = my.p.slice(0, 11).filter(p => p.pe == "mid" || p.pe == "ind"), roll = Math.random();
-    const idx = tag => EV.map((e, i) => e[3] == tag ? i : -1).filter(i => i >= 0);
-    if (roll < .3 && pm.length) { const pl = pk(pm); G.evp = pl.k; G.ev = pk(idx(pl.pe)) }
-    else if (roll < .55) { G.evr = pk(G.T.filter(t => t != my)).n; G.ev = pk(idx("riv")) }
-    else G.ev = pk(EV.map((e, i) => e[3] ? -1 : i).filter(i => i >= 0))
+    const my = G.T[G.me], pm = my.p.slice(0, 11).filter(p => p.pe), roll = Math.random(), rec = G.evl || [];
+    const idx = tag => { const a = EV.map((e, i) => e[3] == tag ? i : -1).filter(i => i >= 0), b = a.filter(i => !rec.includes(i)); return b.length ? b : a };   // evita repetir os últimos imprevistos
+    if (roll < .3 && pm.length) { const pl = pk(pm); G.evp = pl.k; G.ev = pk(idx(pl.pe)) }                                              // jogador com personalidade (mid, ind, lid, pq)
+    else if (roll < .55) { const cands = G.T.filter(t => t != my), ws = cands.map(t => 1 + ((G.rvl || {})[t.n] || 0) / 20 + (t.co && t.co.pf == "provocador" ? 2 : 0)), tot = ws.reduce((a, b2) => a + b2, 0); let x0 = Math.random() * tot, rt = cands[0]; for (let i = 0; i < cands.length; i++) { x0 -= ws[i]; if (x0 <= 0) { rt = cands[i]; break } } G.evr = rt.n; G.evc = rt.co ? rt.co.full : "o técnico"; G.ev = pk(idx(rt.co && rt.co.pf == "cavalheiro" ? "rive" : "riv")) }   // rival: provoca ou elogia, conforme o perfil do técnico
+    else { const a = EV.map((e, i) => e[3] ? -1 : i).filter(i => i >= 0), b = a.filter(i => !rec.includes(i)); G.ev = pk(b.length ? b : a) }
+    G.evl = rec.concat([G.ev]).slice(-12)
 }
 
 
@@ -770,6 +919,10 @@ function scout(opp, home, comp) {
     if (diff >= 4) { tac = estilo == "defensivo" ? 0 : -1; why = tac < 0 ? "O adversário é mais forte e ataca: feche a casa e jogue no contra-ataque." : "O adversário é mais forte, mas se fecha: equilíbrio, sem se expor." }
     else if (diff <= -4) { tac = estilo == "ofensivo" ? 0 : 1; why = tac > 0 ? "Somos mais fortes: ataque desde o início e não deixe o rival respirar." : "Somos mais fortes e eles atacam: equilibre e explore os espaços." }
     else { tac = estilo == "defensivo" ? 1 : 0; why = tac > 0 ? "Jogo parelho contra um time fechado: pressione e abra pelas pontas." : "Jogo parelho: equilíbrio e atenção aos detalhes." }
+    const oti = opp.ti || { pr: 1, es: estilo == "ofensivo" ? 0 : estilo == "defensivo" ? 2 : 1, mc: 0 };      // instruções do rival (informação do auxiliar)
+    let es = 1, bv = -9; TAC.estilo.forEach((x, i) => { const v = TM[i][oti.es] + (x[2].pg || 0) * .3; if (v > bv) { bv = v; es = i } });   // melhor estilo contra o estilo do rival
+    const ti = { pr: oti.es == 3 ? 0 : diff <= -4 ? 2 : diff >= 4 ? 0 : 1, es, mc: star.r >= 90 ? 1 : 0 };      // contra bola longa a pressão alta não adianta; sendo mais forte, pressione; craque perigoso: individual
+    const bonus = Math.round((TM[es][oti.es] + (TAC.estilo[es][2].pg || 0) * .3) * 1000) / 10;
     const oi = G.T.indexOf(opp), form = oi < 0 ? [] : G.m.filter(m => m.l && (m.h == oi || m.a == oi)).slice(-3).map(m => { const x = m.h == oi ? m.gh : m.ga, y = m.h == oi ? m.ga : m.gh; return x > y ? "V" : x == y ? "E" : "D" });
     const tired = st.filter(p => p.e < 70).length, hurt = opp.p.filter(p => p.inj > 0 && !p.cv).slice(0, 3).map(p => p.k);
     const fill = t => t.replace(/\{o\}/g, opp.n).replace(/\{p\}/g, star.k);
@@ -777,9 +930,11 @@ function scout(opp, home, comp) {
     const html = `<p class="my4"><b>${home ? "Em casa" : "Fora de casa"} contra o ${opp.n}</b> (${comp})</p>
 <p class="my4">Força ${Math.round(so)} contra a nossa ${Math.round(sm)}: ${diff >= 4 ? "eles são mais fortes" : diff <= -4 ? "somos mais fortes" : "forças parecidas"}. Estilo <b>${estilo}</b> (ataque ${Math.round(at)}, meio ${Math.round(md)}, defesa ${Math.round(df)}).</p>
 <p class="my4">⭐ Craque: <b>${star.k}</b> (${star.q} ${Math.round(star.r)}).${form.length ? " Últimos jogos: " + form.join(" ") + "." : ""}${tired >= 3 ? " Parte do time está cansada (" + tired + " titulares abaixo de 70% de energia)." : ""}${hurt.length ? " Desfalques: " + hurt.join(", ") + "." : ""}${G.rvn == opp.n ? " ⚔️ Chega com sangue nos olhos após a provocação!" : ""}</p>
+${opp.co ? `<p class="my4">👔 Técnico: <b>${opp.co.full}</b> (${PERF[opp.co.pf].n.toLowerCase()}: ${PERF[opp.co.pf].d}).${(G.rvl || {})[opp.n] ? " Rivalidade " + rvLbl(opp.n) + "." : ""}</p>` : ""}
+<p class="my4">🧩 O rival joga com <b>${TAC.estilo[oti.es][0].toLowerCase()}</b>, ${TAC.press[oti.pr][0].toLowerCase()} e ${TAC.marc[oti.mc][0].toLowerCase()}. Contra isso: <b>${TAC.estilo[es][0].toLowerCase()}</b>, ${TAC.press[ti.pr][0].toLowerCase()} e ${TAC.marc[ti.mc][0].toLowerCase()}${bonus > 0.2 ? " (vantagem de estilo de +" + bonus.toFixed(1) + "% de chance de gol)" : ""}.</p>
 <p class="my6">🗣️ <b>Preleção:</b> ${pre}</p>
 <p class="my4">Tática sugerida: <b>${["Retranca", "Equilíbrio", "Ataque"][tac + 1]}</b>. ${why}</p>`;
-    return { html, tac }
+    return { html, tac, ti }
 }
 // Preleção para a prancheta (índices dos times do jogo que vai começar)
 const scoutOf = (h, a) => { const mine = h == G.me; return scout(G.T[mine ? a : h], mine, G.pc ? CUPN[G.pc.c] : G.st == "liga" ? "campeonato" : G.st == "final" ? "final" : "semifinal") };
@@ -788,10 +943,10 @@ const rxHtml = () => { const l = (G.rx || []).filter(x => x.y == G.yr && G.r - x
 // Cartão do auxiliar na tela inicial (recolhido): preleção do próximo jogo + finanças + dicas
 const advCard = () => {
     const lr = G.lr, ld = G.ld || { inc: 0, wg: 0, mt: 0, bn: 0, gt: 0 }, tips = advisor(), ng = wcDue() ? null : nextGame(), sc = ng ? scout(ng.opp, ng.home, ng.comp) : null;
-    G.tacS = sc ? sc.tac : G.tac;
+    G.tacS = sc ? sc.tac : G.tac; G.tiS = sc ? sc.ti : G.ti;
     const net = lr ? lr.inc + lr.gt - lr.wg - lr.mt - lr.bn : 0, ssn = ld.inc + ld.gt, gst = ld.wg + ld.mt + ld.bn, dc = G.cash - (G.cs == null ? G.cash : G.cs);
     return `<details class="card"><summary><b>🧑‍🏫 Auxiliar técnico</b> · preleção, finanças e ${tips.length ? tips.length + " dica(s)" : "contas em dia"}</summary>
-${sc ? `<b class="db mt8">⚽ Próximo jogo</b>${sc.html}${G.tac != sc.tac ? `<button class="w mt8" id="sgt">Aplicar a tática sugerida</button>` : `<p class="my4">✅ Você já está na tática sugerida.</p>`}` : ""}
+${sc ? `<b class="db mt8">⚽ Próximo jogo</b>${sc.html}${G.tac != sc.tac || JSON.stringify(G.ti) != JSON.stringify(sc.ti) ? `<button class="w mt8" id="sgt">Aplicar a tática sugerida</button>` : `<p class="my4">✅ Você já está na tática sugerida.</p>`}` : ""}
 <b class="db mt8">💰 Finanças</b>
 ${lr ? `<p class="my6">Última rodada: faturou ${fmt(lr.inc + lr.gt)}${lr.gt ? " (com bilheteria de copa)" : ""} e gastou ${fmt(lr.wg + lr.mt + lr.bn)} (salários ${fmt(lr.wg)}, manutenção ${fmt(lr.mt)}${lr.bn ? ", bicho " + fmt(lr.bn) : ""}). Saldo: <b class="${net < 0 ? "cb" : ""}">${net >= 0 ? "+" : ""}${fmt(net)}</b>.</p>` : `<p class="my6">Ainda sem rodadas jogadas. Previsão por rodada: receita ${fmt(income())} e gastos fixos ${fmt(wages() + maint())}.</p>`}
 <p class="my4">📈 <b>Temporada ${G.yr}:</b> faturou ${fmt(ssn)} e gastou ${fmt(gst)} em salários, manutenção e bicho. O caixa variou ${dc >= 0 ? "+" : ""}${fmt(dc)} desde o início (inclui compras, vendas, obras e prêmios).</p>
@@ -807,7 +962,7 @@ function aplicaEv(e) {
     if (e.c) G.cash += Math.round(e.c * 1e6 * infl());
     if (e.m) my.p.forEach(p => p.mo = cl(p.mo + e.m));
     if (e.e) my.p.forEach(p => p.e = Math.max(15, Math.min(100, p.e + e.e)));
-    if (e.rv && G.evr) G.rvn = G.evr;                                           // o rival que provocou vira alvo: próximo jogo = clássico
+    if (e.rv && G.evr) { G.rvn = G.evr; G.rvl = G.rvl || {}; G.rvl[G.evr] = Math.min(100, (G.rvl[G.evr] || 0) + 25) }                                           // o rival que provocou vira alvo: próximo jogo = clássico
     if (e.sm) { const x = my.p.find(p => p.n == my.s); if (x) x.mo = cl(x.mo + e.sm) }
     if (e.y && my.p.length < 22) { const p = youth(pk(["D", "M", "A"])); p.r += 8; p.pk = 82; p.ct = 3; my.p.push(p) }
 }
@@ -1023,14 +1178,21 @@ function hist(res, t, dr) {
 // jogadores do campeonato (inclusive os seus!), que ficam fora do clube durante a Copa. Dá para pular a transmissão.
 function wcDue() { return G.st == "liga" && !!WCY[G.yr] && G.wcy !== G.yr && G.r >= Math.floor(G.F.length * .45) }   // a Copa começa um pouco antes do meio da temporada
 // Seleção brasileira: 22 convocados (os melhores por posição entre todos os clubes brasileiros)
+const wcReal = y => (WCR[y] || "").split(";").filter(Boolean).map(x => { const [n, q, r] = x.split(","); return [n.trim(), q.trim(), +r] });   // núcleo real da Copa do ano
+// Seleção brasileira: 22 convocados. Primeiro o NÚCLEO REAL da época (WCR); depois, por DESEMPENHO, os melhores do campeonato (nota + gols na temporada).
 function wcBrazil() {
-    const mine = G.T[G.me], all = G.T.concat(MD == "nac" ? (G.O || []) : []).flatMap(t => t.p.map(p => ({ p, t })));
-    const top = (q, n) => all.filter(x => x.p.q == q && !x.p.inj).sort((a, b) => b.p.r - a.p.r).slice(0, n);   // lesionados não são convocados
-    const take = [...top("G", 3), ...top("D", 7), ...top("M", 6), ...top("A", 6)];
+    const mine = G.T[G.me], all = G.T.concat(MD == "nac" ? (G.O || []) : []).flatMap(t => t.p.map(p => ({ p, t }))), take = [], used = new Set(), need = { G: 3, D: 7, M: 6, A: 6 }, cap = { G: 2, D: 5, M: 4, A: 4 };   // cap: máximo de craques da época por posição (o resto das vagas é por desempenho)
+    const goals = x => (G.art || {})[x.t.n + "|" + x.p.k] || 0;
+    wcReal(G.yr).sort((a, b) => b[2] - a[2]).slice(0, 12).forEach(([n, q, r]) => {       // núcleo: os 12 maiores craques da época; as demais vagas vão por desempenho
+        if (need[q] == null || need[q] <= 0 || cap[q] <= 0) return; cap[q]--;
+        const f = all.find(x => x.p.n == n), x = f ? (f.p.inj ? null : f) : { p: np(n, nk(n), q, r, 27), t: null };     // existe no jogo: usa o do jogo (machucado fica de fora) | não existe: entra como jogador real sem clube
+        if (!x) return; x.core = true; take.push(x); need[q]--; used.add(x.p)
+    });
+    ["G", "D", "M", "A"].forEach(q => all.filter(x => x.p.q == q && !x.p.inj && !used.has(x.p)).sort((a, b) => (b.p.r + 1.5 * goals(b)) - (a.p.r + 1.5 * goals(a))).slice(0, need[q]).forEach(x => { x.merit = true; take.push(x); used.add(x.p) }));   // convocados por desempenho
     const cp = x => Object.assign({}, x.p, { e: 100, y: 0, inj: 0, rd: 0, out: 0, mo: 80, o: x.p, own: x.t == mine });   // cópia: a Copa não gasta a energia do clube
-    const by = q => take.filter(x => x.p.q == q).map(cp), g_ = by("G"), d_ = by("D"), m_ = by("M"), a_ = by("A");
+    const by = q => take.filter(x => x.p.q == q).sort((a, b) => (b.p.r + (b.core ? 12 : 0)) - (a.p.r + (a.core ? 12 : 0))).map(cp), g_ = by("G"), d_ = by("D"), m_ = by("M"), a_ = by("A");
     const p = [g_[0], ...d_.slice(0, 4), ...m_.slice(0, 3), ...a_.slice(0, 3), g_[1], d_[4], d_[5], m_[3], m_[4], a_[3], a_[4]].filter(Boolean);   // 11 titulares em 4-3-3 + banco
-    return { t: { n: "Brasil", c: "#C9A227", g: "S", p, nat: "BRA", str: p.slice(0, 11).reduce((s, x) => s + x.r, 0) / 11 }, all: take }
+    return { t: { n: "Brasil", c: "#C9A227", g: "S", p, nat: "BRA", str: p.slice(0, 11).reduce((a, x) => a + x.r, 0) / 11 }, all: take, core: take.filter(x => x.core), merit: take.filter(x => x.merit) }
 }
 // Seleção adversária com elenco gerado (f = força)
 function wcOpp(n, c, f) {
@@ -1168,7 +1330,7 @@ function worldCup(cb) {
         const H = gr[0][mi[0]], A = gr[0][mi[1]];
         wcMatch(H, A, "Grupo A · rodada " + (i + 1), false, W, r => { res[0].push({ a: H, b: A, gh: r.sc[0], ga: r.sc[1] }); step(`<p class="my4"><b>${H.n} ${r.sc[0]} x ${r.sc[1]} ${A.n}</b></p><small class="db">Outro jogo do grupo: ${gr[0][ot[0]].n} ${ro[0]} x ${ro[1]} ${gr[0][ot[1]].n}</small>${tbl(0)}`, i < 2 ? "Próximo jogo do Brasil" : "Fechar a fase de grupos", () => md(i + 1)) })
     };
-    step(`<p class="my4">Sede: <b>${host}</b>. A rádio GS Bebel transmite os jogos do Brasil!</p><p class="my4">A seleção reúne os melhores do campeonato (força ${Math.round(B.str)}).</p><p class="my4">🇧🇷 Convocados do <b>${mine.n}</b>: ${own.length ? own.map(x => x.p.k).join(", ") : "nenhum"}.</p><p class="my4">Os convocados ficam fora do clube durante a Copa.</p>`, "Começar a transmissão", () => md(0))
+    step(`<p class="my4">Sede: <b>${host}</b>. A rádio GS Bebel transmite os jogos do Brasil!</p><p class="my4">⭐ <b>Craques da época:</b> ${br.core.slice().sort((a, b) => b.p.r - a.p.r).slice(0, 7).map(x => x.p.k).join(", ")}.</p>${br.merit.length ? `<p class="my4">📈 <b>Convocados por desempenho:</b> ${br.merit.slice().sort((a, b) => b.p.r - a.p.r).slice(0, 6).map(x => x.p.k + (x.t == mine ? " (seu)" : "")).join(", ")}.</p>` : ""}<p class="my4">Força da seleção: ${Math.round(B.str)}.</p><p class="my4">🇧🇷 Convocados do <b>${mine.n}</b>: ${own.length ? own.map(x => x.p.k).join(", ") : "nenhum"}.</p><p class="my4">Os convocados ficam fora do clube durante a Copa.</p>`, "Começar a transmissão", () => md(0))
 }
 // Cartão da sala de troféus: histórico das Copas do Mundo
 const wcCard = () => (G.wch || []).length ? `<div class="card"><b>🌍 Copas do Mundo</b>${G.wch.slice().reverse().map(x => `<div class="row my4"><span>${x.yr} · ${x.champ}</span><span>Brasil: ${x.br}</span></div>`).join("")}</div>` : "";
@@ -1202,9 +1364,10 @@ function offers(cb) {
 }
 // Aceita o novo clube (se ele for da outra divisão, as divisões trocam de lado)
 function takeJob(t, cb) {
+    const old_ = G.T[G.me];
     if (G.O && G.O.includes(t)) { const x = G.T; G.T = G.O; G.O = x; G.div = G.div == "A" ? "B" : "A" }
     G.me = G.T.indexOf(t); G.tab = t.g; G.b = { t: 55, d: 65, v: 60 }; G.cash = 3e6 * infl(); G.of = null;   // começa com crédito moderado e o caixa do clube novo
-    G.rep = cl(G.rep + 3); G.jm = "Você assumiu o " + t.n + "."; G.cp = clubForce(t.n); G.fac = facFor(G.cp); cb()
+    G.rep = cl(G.rep + 3); G.jm = "Você assumiu o " + t.n + "."; G.cp = clubForce(t.n); G.fac = facFor(G.cp); swapCoach(old_, t); cb()
 }
 // Fim do Brasileirão/Taça Brasil: campeão, rebaixamento (4 últimos da A caem) e acesso (4 primeiros da B sobem)
 function endNac() {
@@ -1214,6 +1377,7 @@ function endNac() {
     const o = lite(G.O), aT = B ? G.O : G.T, bT = B ? G.T : G.O;                // aT = times da Série A, bT = da Série B
     const oa = B ? o : t.map(x => x.i), ob = B ? t.map(x => x.i) : o;           // ordem final de cada divisão
     G.res = { A: oa.slice(0, 16).map(i => aT[i].n).concat(ob.slice(0, 4).map(i => bT[i].n)), B: oa.slice(16).map(i => aT[i].n).concat(ob.slice(4).map(i => bT[i].n)) }; // quem fica em cada divisão no ano seguinte
+    coachSeason([oa.map(i => aT[i]), ob.map(i => bT[i])]);
     G.champ = t[0].i; G.st = "fim"; G.lx = { pos, rel: !B && pos >= t.length - 4, acc: B && pos < 4 }; G.lq = oa.slice(0, 4).map(i => aT[i].n);   // lq = classificados à Libertadores do ano seguinte
     const sobem = ob.slice(0, 4).map(i => bT[i].n).join(", "), caem = oa.slice(16).map(i => aT[i].n).join(", ");
     if (!B) {
@@ -1231,11 +1395,30 @@ function endNac() {
     return G.b.d <= 0 ? fired() : hub()
 }
 // DEMISSÃO: escolhe um dos 3 clubes mais fracos para recomeçar
+// DEMISSÃO: a temporada CONTINUA (mesma tabela e mesmo calendário). Você escolhe outro clube do campeonato para assumir.
 function fired() {
-    const o = G.T.map((t, i) => i).filter(i => i != G.me).sort((a, b) => G.T[a].str - G.T[b].str).slice(0, 3);
-    $("#app").innerHTML = `<h1>Demitido!</h1><div class="card"><p>A diretoria do ${G.T[G.me].n} dispensou o treinador ${G.coach}. Você está sem clube. Três times menores aceitam o seu currículo:</p>${o.map(i => `<button class="w my4 tm" data-i="${i}"><b>${G.T[i].n}</b><small>Força ${Math.round(G.T[i].str)}</small></button>`).join("")}</div>`;
-    document.querySelectorAll(".tm").forEach(b => b.onclick = () => { const y = G.yr, c = G.cash, df = G.dif; const hs = G.hist, rp = G.rep || 0, dv = G.div || "A", ch = G.ch, chm = G.chm, hh = G.h2h, wc = G.wch; newGame(G.coach, +b.dataset.i, mk(), dv); G.yr = y; G.dif = df; G.hist = hs; G.rep = cl(rp - 8); G.chm = chm; G.wch = wc; G.h2h = hh; G.ch = ch; if (G.ch && !G.ch.done) G.ch.fail = 1;   // demissão não apaga os troféus, mas custa prestígio
-        G.cash = Math.max(c || 0, 2e6 * infl()); G.mk = mkm(); hub() })
+    const my = G.T[G.me];
+    let pool = (G.st == "semi" || G.st == "final") ? [...new Set(G.K.flat())] : G.T.map((t, i) => i);        // no mata-mata só os clubes que ainda estão vivos
+    pool = pool.filter(i => i != G.me); if (!pool.length) pool = G.T.map((t, i) => i).filter(i => i != G.me);
+    pool.sort((a, b) => G.T[a].str - G.T[b].str);
+    const k = (G.rep || 0) >= 40 ? Math.floor(pool.length / 3) : 0, o = pool.slice(k, k + 3);               // prestígio baixo: só clubes fracos; prestígio alto: clubes do meio da tabela
+    const pos = i => { if (G.st == "fim" && !G.m.length) return ""; const r = tab(G.T[i].g), p = r.findIndex(x => x.i == i); return p >= 0 && G.m.length ? p + 1 + "º na tabela" : "" };
+    $("#app").innerHTML = `<h1>Demitido!</h1><div class="card"><p>A diretoria do ${my.n} dispensou o treinador ${G.coach}${G.st == "fim" ? "" : " no meio da temporada"}. A temporada continua e você está sem clube. ${o.length > 1 ? "Estes clubes aceitam" : "Este clube aceita"} o seu currículo:</p>${o.map(i => `<button class="w my4 tm" data-i="${i}"><b>${G.T[i].n}</b><small>Força ${Math.round(G.T[i].str)}${pos(i) ? " · " + pos(i) : ""}</small></button>`).join("")}</div>`;
+    document.querySelectorAll(".tm").forEach(b => b.onclick = () => assumeClub(+b.dataset.i))
+}
+// Assume outro clube sem reiniciar nada: o campeonato, a tabela, o calendário, os troféus e o histórico continuam
+function assumeClub(i) {
+    const t = G.T[i], old = G.T[G.me];
+    G.me = i; G.tab = t.g; G.b = { t: 50, d: 60, v: 55 };                                                  // clube novo: crédito moderado com torcida, diretoria e vestiário
+    G.rep = cl((G.rep || 0) - 8);                                                                          // demissão custa prestígio, mas não apaga os troféus
+    G.cp = clubForce(t.n); G.fac = facFor(G.cp); G.cash = 2e6 * infl();                                    // poder, instalações e caixa do clube novo
+    G.cs = G.cash; G.ld = { inc: 0, wg: 0, mt: 0, bn: 0, gt: 0 }; G.lr = null;
+    G.of = null; G.ev = null; G.sc = null; G.wk = null; G.wkd = null; G.rvn = null; G.rvm = null; G.goal = 0; G.tac = 0; G.mk = mkm();
+    if (G.ch && !G.ch.done) G.ch.fail = 1;                                                                  // o desafio em andamento é perdido
+    swapCoach(old, t); best(t); G.msg = "Demitido do " + old.n + ", você assumiu o " + t.n + ". A temporada continua!";
+    pub("TÉCNICO " + G.coach.toUpperCase() + " DEIXA O " + old.n.toUpperCase() + " E ASSUME O " + t.n.toUpperCase());
+    if (G.st == "liga" && G.r >= G.F.length) return endSeason();                                           // demitido na última rodada: fecha a temporada com o clube novo
+    hub()
 }
 
 /* ===== 9. PRANCHETA, PARTIDA, VESTIÁRIO, IMPRENSA ======================== */
@@ -1248,10 +1431,15 @@ function board(ti, lb, lim, done, ex) {                                        /
     const my = G.T[G.me]; let s = -1, n = 0;                                   // s = jogador selecionado, n = trocas feitas
     const draw = () => {
         $("#app").innerHTML = `<h2>${ti}</h2>
-${ex ? `<details class="card"><summary>🧑‍🏫 <b>Preleção do auxiliar</b> · como o adversário joga</summary>${ex.html}${G.tac != ex.tac ? `<button class="w mt8" id="sgt">Aplicar a tática sugerida</button>` : `<p class="my4">✅ Você já está na tática sugerida.</p>`}</details>` : ""}
+${ex ? `<details class="card"><summary>🧑‍🏫 <b>Preleção do auxiliar</b> · como o adversário joga</summary>${ex.html}${G.tac != ex.tac || JSON.stringify(G.ti) != JSON.stringify(ex.ti) ? `<button class="w mt8" id="sgt">Aplicar a tática sugerida</button>` : `<p class="my4">✅ Você já está na tática sugerida.</p>`}</details>` : ""}
 <div class="card">
 <div class="tg">${[[1, "Ataque"], [0, "Equilíbrio"], [-1, "Retranca"]].map(([v, l]) => `<button data-t="${v}" class="${G.tac == v ? "on" : ""}">${l}</button>`).join("")}</div>
 <div class="mt6 fw tg">${Object.keys(FM).map(f => `<button data-f="${f}" class="fs13 ${(G.fm || "4-3-3") == f ? "on" : ""}">${f}</button>`).join("")}${lim ? "" : `<button class="fs13" id="bt">Melhor time</button>`}</div>
+<div class="card mt8"><b>🎛️ Instruções táticas</b>
+<p class="my4 fs13">Pressão</p><div class="tg">${TAC.press.map((x, i) => `<button data-p="${i}" class="fs13 ${G.ti.pr == i ? "on" : ""}">${x[0].replace("Pressão ", "")}</button>`).join("")}</div>
+<p class="my4 fs13">Estilo de jogo</p><div class="tg fw">${TAC.estilo.map((x, i) => `<button data-s="${i}" class="fs13 ${G.ti.es == i ? "on" : ""}">${x[0]}</button>`).join("")}</div>
+<p class="my4 fs13">Marcação</p><div class="tg">${TAC.marc.map((x, i) => `<button data-m="${i}" class="fs13 ${G.ti.mc == i ? "on" : ""}">${x[0].replace("Marcação ", "")}</button>`).join("")}</div>
+<small class="db mt6">${TAC.press[G.ti.pr][1]} · ${TAC.estilo[G.ti.es][1]} · ${TAC.marc[G.ti.mc][1]}. Cada estilo ganha de um e perde de outro: veja a preleção do auxiliar.</small></div>
 <p class="my8">Toque num titular e depois num reserva para trocar.${lim ? ` Trocas: ${n}/${lim}.` : ""} Barra: energia. 🟨 amarelo, 🩹 lesão, 😀😐😠 moral. 🎤 midiático, 💥 indisciplinado, 🎖️ líder, 🍀 pé-quente.</p>${pitchHTML(my, s)}${my.p.map((p, i) => `${i == 0 ? "<b>Titulares</b>" : i == 11 ? "<b>Banco</b>" : ""}<button class="pr${i == s ? " on" : ""}${p.e < 55 ? " low" : ""}" data-i="${i}"><span>${i + 1}. ${p.n} <small>${p.ag}a ${pj(p)}</small></span>
 <span>${p.q} ${Math.round(p.r)}</span>
 <span>${p.rd ? "🟥" : p.inj ? (p.cv ? "🇧🇷" : "🩹") : ""}${p.y ? "🟨" : ""}${mj(p)}</span>
@@ -1260,7 +1448,10 @@ ${ex ? `<details class="card"><summary>🧑‍🏫 <b>Preleção do auxiliar</b>
 <button class="w g" id="ok">${lb}</button>`;
         document.querySelectorAll("[data-t]").forEach(x => x.onclick = () => { G.tac = +x.dataset.t; draw() });
         document.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { G.fm = x.dataset.f; if (!lim) best(my); draw() });
-        if (ex && $("#sgt")) $("#sgt").onclick = () => { G.tac = ex.tac; draw() };
+        document.querySelectorAll("[data-p]").forEach(x => x.onclick = () => { G.ti.pr = +x.dataset.p; draw() });
+        document.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { G.ti.es = +x.dataset.s; draw() });
+        document.querySelectorAll("[data-m]").forEach(x => x.onclick = () => { G.ti.mc = +x.dataset.m; draw() });
+        if (ex && $("#sgt")) $("#sgt").onclick = () => { G.tac = ex.tac; G.ti = Object.assign({}, ex.ti); draw() };
         if ($("#bt")) $("#bt").onclick = () => { best(my); draw() };
         document.querySelectorAll(".pr,.pl").forEach(x => x.onclick = () => {   // troca titular <-> reserva
             const i = +x.dataset.i; if (my.p[i].out) return;
@@ -1274,7 +1465,7 @@ ${ex ? `<details class="card"><summary>🧑‍🏫 <b>Preleção do auxiliar</b>
     draw()
 }
 // Prepara a partida: sorteia o clima, limpa expulsões e abre a prancheta
-function play(h, a, cb, pn, ag) { G.cl = isCl(h, a); if (G.rvn && (G.T[h].n == G.rvn || G.T[a].n == G.rvn)) { G.rvm = G.rvn; G.rvn = null }   // a provocação vale só para este jogo
+function play(h, a, cb, pn, ag) { G.cl = isCl(h, a); if (G.cl) { const on = G.T[h == G.me ? a : h].n; G.rvl = G.rvl || {}; G.rvl[on] = Math.min(100, (G.rvl[on] || 0) + 8) } if (G.rvn && (G.T[h].n == G.rvn || G.T[a].n == G.rvn)) { G.rvm = G.rvn; G.rvn = null }   // a provocação vale só para este jogo
     G.pn = pn == null ? (G.st != "liga" ? 1 : 0) : pn; G.ag = ag || 0;   // pn = 1: empate decide nos pênaltis | ag = vantagem do mandante no agregado
     G.wxi = R(5); G.nt = Math.random() < .35;   // 35% dos jogos são à noite
     G.tb = 0; G.T.forEach(t => t.p.forEach(p => p.out = 0)); board("Prancheta: " + G.T[h].n + " x " + G.T[a].n + " (" + WX[G.wxi] + (G.nt ? ", noite" : "") + ")", "Entrar em campo", 0, () => match(h, a, cb), scoutOf(h, a)) }
@@ -1616,6 +1807,9 @@ function assist(h, a, sc, ms, kk, cb) {
     if (kk.ts[0] < kk.ts[1] - 2) rs.push(`O ${op.n} é mais forte no papel (força ${Math.round(kk.ts[1])} contra ${Math.round(kk.ts[0])}). O resultado era esperado: compense com tática e reforços.`);
     if (ms.sh[mi] >= 6 && gm <= 1 && ms.sv[1 - mi] >= 3) rs.push(`Criamos chances (${ms.sh[mi]} finalizações), mas o goleiro rival fez ${ms.sv[1 - mi]} defesas. Faltou pontaria.`);
     else if (ms.sh[mi] <= 3) rs.push(`Pouca criação: só ${ms.sh[mi]} finalizações. Tente a tática Ataque ou reforce o meio-campo.`);
+    if (G.ti.pr == 2 && d <= 1 && kk.low.length >= 1) rs.push("A pressão alta gasta muita energia: parte do time chegou cansada e rendeu menos.");
+    if (G.ti.pr == 0 && go >= 2) rs.push("Com pressão baixa, o rival teve espaço para jogar. Tente pressão média.");
+    if (op.ti && TM[G.ti.es][op.ti.es] <= -.008 && d <= 1) rs.push("O seu estilo (" + TAC.estilo[G.ti.es][0].toLowerCase() + ") sofre contra o estilo do rival (" + TAC.estilo[op.ti.es][0].toLowerCase() + "). Veja a preleção do auxiliar.");
     if (G.tac == 1 && go >= 3) rs.push("Atacar demais deixou a defesa exposta.");
     if (G.tac == -1 && gm == 0) rs.push("A retranca sufocou o nosso ataque.");
     if (G.wxi == 3) rs.push("O gramado pesado atrapalhou o jogo de toque."); else if (G.wxi == 4) rs.push("O calor castigou o elenco.");
@@ -1792,8 +1986,11 @@ function newSeason(ret, gone) {
     G.m = []; G.r = 0; G.st = "liga"; G.K = []; G.art = {}; G.champ = null; G.tb = 0; G.goal = 0; G.wk = null; G.wkd = null;
     G.cash += 2e6 * infl(); G.b.d = cl(G.b.d + 10 + Math.round((G.rep || 0) / 25));   // prestígio alto = diretoria mais confiante
     G.F = fixt(); G.mk = mkm(); G.of = null; injectProsp();
-    G.cmp = MD == "nac" ? { lib: buildLib(), cdb: buildCdb() } : null; G.cdr = null; G.cdp = null;   // copas do ano (Libertadores e Copa do Brasil)                      // calendário novo, mercado novo e jovens promessas do ano
+    G.cmp = MD == "nac" ? { lib: buildLib(), cdb: buildCdb() } : null; G.cdr = null; G.cdp = null;   // copas do ano (Libertadores e Copa do Brasil)
+    G.T.concat(G.O || []).forEach(t => { if (t.co) t.ti = aiTi(t) }); for (const k in (G.rvl || {})) G.rvl[k] = Math.round(G.rvl[k] * .7);   // instruções novas por temporada; rivalidades esfriam um pouco
+    aiMarket();                                                                  // janela de início de temporada: a IA negocia                      // calendário novo, mercado novo e jovens promessas do ano
     G.msg = (G.jm ? G.jm + " " : "") + "Temporada " + G.yr + ": a diretoria renovou o seu contrato." + (ret.length ? " Aposentados: " + ret.join(", ") + "." : "") + (gone.length ? " Deixaram o clube: " + gone.join(", ") + "." : "") + (G.yn && G.yn.length ? " Da base: " + G.yn.join(", ") + "." : "") + (G.pm && G.pm.length ? " " + G.pm.join(" ") : "") + " A janela de transferências está aberta!"; G.jm = ""; G.yn = []; G.pm = [];
+    try { localStorage.setItem("tb2s", JSON.stringify(G)) } catch (e) { }       // cópia de segurança do início da temporada
     hub()
 }
 // PRÓXIMA TEMPORADA: idade, evolução, aposentadoria, contratos
