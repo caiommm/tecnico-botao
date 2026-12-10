@@ -540,3 +540,9 @@ tr.z td { color: var(--bad) }
 .rx { border-left: 3px solid var(--gold); padding-left: 8px }
 details.card > summary { cursor: pointer }
 details.card[open] > summary { margin-bottom: 6px }
+
+/* ===== tela de erro e guia do técnico ===== */
+.crash { position: fixed; inset: 0; z-index: 999; overflow: auto; padding: 14px; background: rgba(0, 0, 0, .86) }
+.crash .card { max-width: 480px; margin: 20px auto }
+.crash pre { white-space: pre-wrap; word-break: break-word; font-size: 11px }
+.tut { border-color: var(--gold) }
